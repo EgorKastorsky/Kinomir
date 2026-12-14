@@ -1,0 +1,12 @@
+{
+  "profiles": {
+    "Kinomir.API": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      },
+      "applicationUrl": "https://localhost:59633;http://localhost:59635"
+    }
+  }
+}

@@ -1,0 +1,249 @@
+@page "/"
+@rendermode InteractiveServer
+@inject IHttpClientFactory Factory
+<PageTitle>КиноМир</PageTitle>
+<header>🎬 КиноМир </header>
+<main>
+    <section class="hero">
+        <h1>Твой следующий киносеанс</h1>
+        <p>Выбери фильм, сеанс и места.</p>
+        <button @onclick="Load">Обновить афишу</button>
+    </section>
+    <p role="status">@message</p>
+    <input placeholder="Поиск фильма" @bind="search" @bind:event="oninput"/>
+    <div class="grid">
+        @foreach(var m in movies.Where(m=>m.Title.Contains(search,StringComparison.OrdinalIgnoreCase)))
+        {
+            <article>
+                <Poster Url="@m.PosterUrl" Title="@m.Title" />
+                <h2>@m.Title</h2>
+                <p>@m.Genre · @m.Duration мин.</p>
+                @foreach(var s in sessions.Where(s=>s.MovieId==m.Id))
+                {
+                    <button @onclick="()=>Choose(s)">@s.StartsAt.ToString("dd.MM HH:mm") · @s.Price ₽</button>
+                }
+            </article>
+        }
+    </div>
+    @if(chosen!=null)
+    {
+        <section>
+            <h2>Выбор мест</h2>
+            <div class="screen">ЭКРАН</div>
+            <div class="seats">
+                @for(int i=1;i<=40;i++){
+                var seat=i;
+                var busy=bookings.Any(b=>b.SessionId==chosen.Id&&b.Seat==seat);
+                <button disabled="@busy" class="@(picked.Contains(seat)?"picked":"")" @onclick="()=>Toggle(seat)">@seat</button>
+            }
+        </div>
+        <p>Мест: @picked.Count · Сумма: @(picked.Count*chosen.Price) ₽</p>
+        <button disabled="@(picked.Count==0)" @onclick="Book">Забронировать</button>
+    </section>
+}
+<section>
+    <h2>Управление фильмами</h2>
+    <input placeholder="Название" @bind="movie.Title"/>
+    <input placeholder="Жанр" @bind="movie.Genre"/>
+    <input type="number" @bind="movie.Duration"/>
+    <input class="poster-url" type="url" placeholder="HTTPS-ссылка на постер" @bind="movie.PosterUrl" @bind:event="oninput"/>
+    <div class="poster-preview">
+        <Poster Url="@movie.PosterUrl" Title="@movie.Title" />
+    </div>
+    <button @onclick='()=>Save("movies",movie)'>Сохранить</button>
+    <button @onclick="()=>movie=new()">Новый</button>
+    @foreach(var m in movies)
+    {
+        <div class="line">@m.Id · @m.Title <button @onclick='()=>EditMovie(m.Id)'>Изменить / открыть</button>
+            <button @onclick='()=>Remove("movies",m.Id)'>Удалить</button>
+        </div>
+    }
+</section>
+<section>
+    <h2>Управление сеансами</h2>
+    <select @bind="session.MovieId">
+        <option value="0">Выберите фильм</option>
+        @foreach(var m in movies)
+        {
+            <option value="@m.Id">@m.Title</option>
+        }
+    </select>
+    <input type="datetime-local" @bind="session.StartsAt"/>
+    <input type="number" @bind="session.Price"/>
+    <button @onclick='()=>Save("sessions",session)'>Сохранить</button>
+    <button @onclick="()=>session=new()">Новый</button>
+    @foreach(var s in sessions)
+    {
+            <div class="line">
+                #@s.Id · @(movies.FirstOrDefault(m => m.Id == s.MovieId)?.Title ?? "Фильм не найден") · @s.StartsAt.ToString("dd.MM.yyyy HH:mm") <button @onclick='() => EditSession(s.Id)'>Изменить / открыть</button>
+            <button @onclick='()=>Remove("sessions",s.Id)'>Удалить</button>
+        </div>
+    }
+</section>
+<section>
+    <h2>Управление бронированиями</h2>
+    <select @bind="booking.SessionId">
+        <option value="0">Выберите сеанс</option>
+        @foreach(var s in sessions)
+        {
+            <option value="@s.Id">#@s.Id · @s.StartsAt</option>
+        }
+    </select>
+    <input type="number" min="1" max="40" @bind="booking.Seat"/>
+    <button @onclick='()=>Save("bookings",booking)'>Сохранить</button>
+    <button @onclick="()=>booking=new(){Seat=1}">Новая</button>
+    @foreach(var b in bookings)
+    {
+            <div class="line">
+                #@b.Id · @GetMovieTitle(b.SessionId) · место @b.Seat · @b.Total ₽ <button @onclick='() => EditBooking(b.Id)'>Изменить / открыть</button>
+            <button @onclick='()=>Remove("bookings",b.Id)'>Удалить</button>
+        </div>
+    }
+</section>
+</main>
+
+@code {
+    private string GetMovieTitle(int sessionId)
+    {
+        var session = sessions.FirstOrDefault(
+            s => s.Id == sessionId
+        );
+
+        if (session == null)
+        {
+            return "Сеанс не найден";
+        }
+
+        var movie = movies.FirstOrDefault(
+            m => m.Id == session.MovieId
+        );
+
+        return movie?.Title ?? "Фильм не найден";
+    }
+    HttpClient Api=>Factory.CreateClient("api");
+    List<Movie> movies=new();
+    List<Session> sessions=new();
+    List<Booking> bookings=new();
+    Movie movie=new();
+    Session session=new();
+    Booking booking=new()
+    {
+        Seat=1
+    };
+    Session? chosen;
+    HashSet<int> picked=new();
+    string message="",search="";
+    protected override Task OnInitializedAsync()=>Load();
+    async Task Load()
+    {
+        try
+        {
+            movies=await Api.GetFromJsonAsync<List<Movie>>("movies")??new();
+            sessions=await Api.GetFromJsonAsync<List<Session>>("sessions")??new();
+            bookings=await Api.GetFromJsonAsync<List<Booking>>("bookings")??new();
+            if(chosen!=null)chosen=sessions.FirstOrDefault(s=>s.Id==chosen.Id);
+        }
+        catch(Exception e)
+        {
+            message="API недоступен: "+e.Message;
+        }
+    }
+    void Choose(Session s)
+    {
+        chosen=s;
+        picked.Clear();
+    }
+    void Toggle(int s)
+    {
+        if(!picked.Add(s))picked.Remove(s);
+    }
+    async Task Book()
+    {
+        if(chosen==null)return;
+        foreach(var seat in picked.ToArray())
+        {
+            try
+            {
+                var response=await Api.PostAsJsonAsync("bookings",new Booking
+                {
+                    SessionId=chosen.Id,Seat=seat
+                });
+                if(response.IsSuccessStatusCode)
+                {
+                    picked.Remove(seat);
+                    message="Бронь сохранена";
+                }
+                else
+                {
+                    message="Не удалось забронировать место "+seat;
+                    break;
+                }
+            }
+            catch(Exception e)
+            {
+                message=e.Message;
+                break;
+            }
+        }
+        await Load();
+    }
+    async Task Save<T>(string path,T item) where T:IEntity
+    {
+        try
+        {
+            var res=item.Id==0?await Api.PostAsJsonAsync(path,item):await Api.PutAsJsonAsync($"{path}/{item.Id}",item);
+            message=res.IsSuccessStatusCode?"Сохранено":await res.Content.ReadAsStringAsync();
+            await Load();
+        }
+        catch(Exception e)
+        {
+            message=e.Message;
+        }
+    }
+    async Task Remove(string path,int id)
+    {
+        try
+        {
+            var res=await Api.DeleteAsync($"{path}/{id}");
+            message=res.IsSuccessStatusCode?"Удалено":await res.Content.ReadAsStringAsync();
+            await Load();
+        }
+        catch(Exception e)
+        {
+            message=e.Message;
+        }
+    }
+    async Task EditMovie(int id)
+    {
+        try
+        {
+            movie=await Api.GetFromJsonAsync<Movie>($"movies/{id}")??new();
+        }
+        catch(Exception e)
+        {
+            message=e.Message;
+        }
+    }
+    async Task EditSession(int id)
+    {
+        try
+        {
+            session=await Api.GetFromJsonAsync<Session>($"sessions/{id}")??new();
+        }
+        catch(Exception e)
+        {
+            message=e.Message;
+        }
+    }
+    async Task EditBooking(int id)
+    {
+        try
+        {
+            booking=await Api.GetFromJsonAsync<Booking>($"bookings/{id}")??new();
+        }
+        catch(Exception e)
+        {
+            message=e.Message;
+        }
+    }
+}

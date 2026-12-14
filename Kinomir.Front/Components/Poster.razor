@@ -1,0 +1,28 @@
+<div class="poster-frame">
+    @if (!failed && Uri.TryCreate(Url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps)
+    {
+        <img src="@Url" alt="@Title" loading="lazy" referrerpolicy="no-referrer" @onerror="OnError" />
+    }
+    else
+    {
+        <div class="poster-placeholder">🎬<span>Нет постера</span>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public string? Url { get; set; }  [Parameter] public string? Title { get; set; }  private string? previous;
+    private bool failed;
+    protected override void OnParametersSet()
+    {
+        if(previous != Url)
+        {
+            previous=Url;
+            failed=false;
+        }
+    }
+    private void OnError()
+    {
+        failed=true;
+    }
+}
